@@ -7,6 +7,7 @@ import {
     Gauge,
     Receipt,
     CreditCard,
+    FileText,
     Settings,
     LogOut,
     Menu,
@@ -23,6 +24,7 @@ import { useState, useEffect, useRef } from 'react';
 const navItems = [
     { path: '/', label: 'Dashboard', icon: LayoutDashboard, roles: ['admin', 'employee'] },
     { path: '/notifications', label: 'Notifications', icon: Bell, roles: ['admin'] },
+    { path: '/reports', label: 'Reports', icon: FileText, roles: ['admin'] },
     { path: '/tenants', label: 'Tenants', icon: Users, roles: ['admin', 'employee'] },
     { path: '/readings', label: 'Readings', icon: Gauge, roles: ['admin', 'employee'] },
     { path: '/billing', label: 'Billing', icon: Receipt, roles: ['admin'] },

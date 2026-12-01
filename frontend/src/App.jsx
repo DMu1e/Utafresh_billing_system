@@ -7,6 +7,7 @@ import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import Tenants from './pages/Tenants';
 import Readings from './pages/Readings';
+import Reports from './pages/Reports';
 import Billing from './pages/Billing';
 import Payments from './pages/Payments';
 import SettingsPage from './pages/Settings';
@@ -32,6 +33,14 @@ function App() {
             element={
               <ProtectedRoute>
                 <Layout><Tenants /></Layout>
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/reports"
+            element={
+              <ProtectedRoute roles={['admin']}>
+                <Layout><Reports /></Layout>
               </ProtectedRoute>
             }
           />

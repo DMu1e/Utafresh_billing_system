@@ -1,5 +1,6 @@
 const ExcelJS = require('exceljs');
 const db = require('../config/database');
+const { buildClientReportData } = require('../services/clientReport.service');
 
 /**
  * Export billing report to Excel
@@ -308,6 +309,162 @@ exports.exportDisconnections = async (req, res) => {
 
         res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
         res.setHeader('Content-Disposition', 'attachment; filename=disconnections.xlsx');
+
+        await workbook.xlsx.write(res);
+        res.end();
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+};
+
+/**
+ * Export a client report to Excel
+ */
+exports.exportClientReport = async (req, res) => {
+    try {
+        const { tenant_id, period, month, year } = req.query;
+
+        if (!tenant_id) {
+            return res.status(400).json({ success: false, message: 'Tenant is required.' });
+        }
+
+        const report = buildClientReportData({ tenantId: tenant_id, period, month, year });
+        if (!report) {
+            return res.status(404).json({ success: false, message: 'Tenant not found.' });
+        }
+
+        const workbook = new ExcelJS.Workbook();
+        workbook.creator = 'Utafresh Billing System';
+        workbook.created = new Date();
+
+        const summarySheet = workbook.addWorksheet('Summary');
+        summarySheet.mergeCells('A1:B1');
+        summarySheet.getCell('A1').value = `Client Report — ${report.tenant.name}`;
+        summarySheet.getCell('A1').font = { size: 16, bold: true, color: { argb: 'FF1E40AF' } };
+
+        summarySheet.addRow([]);
+        summarySheet.addRow(['Report Period', report.reportLabel]);
+        summarySheet.addRow(['Tenant', report.tenant.name]);
+        summarySheet.addRow(['Phone', report.tenant.phone_number]);
+        summarySheet.addRow(['Meter Number', report.tenant.meter_number]);
+        summarySheet.addRow(['Unit Number', report.tenant.unit_number]);
+        summarySheet.addRow(['Property', report.tenant.property_name || '']);
+        summarySheet.addRow(['Move-in Date', report.tenant.move_in_date]);
+        summarySheet.addRow(['Deposit Amount', report.tenant.deposit_amount || 0]);
+        summarySheet.addRow(['Deposit Paid', report.tenant.deposit_paid ? 'Yes' : 'No']);
+        summarySheet.addRow(['Status', report.tenant.status]);
+        summarySheet.addRow(['Latest Reading', report.tenant.latest_reading ?? '']);
+        summarySheet.addRow(['Latest Reading Date', report.tenant.latest_reading_date || '']);
+        summarySheet.addRow(['Bills Count', report.summary.billCount]);
+        summarySheet.addRow(['Payments Count', report.summary.paymentCount]);
+        summarySheet.addRow(['Readings Count', report.summary.readingCount]);
+        summarySheet.addRow(['Total Expected (KES)', report.summary.totalExpected]);
+        summarySheet.addRow(['Total Paid (KES)', report.summary.totalPaid]);
+        summarySheet.addRow(['Balance (KES)', report.summary.balance]);
+
+        summarySheet.getColumn(1).width = 24;
+        summarySheet.getColumn(2).width = 28;
+        summarySheet.getColumn(2).numFmt = '#,##0.00';
+        summarySheet.getColumn(1).eachCell((cell) => {
+            cell.font = { bold: true };
+        });
+
+        const billsSheet = workbook.addWorksheet('Bills');
+        billsSheet.addRow([
+            'Bill Period', 'Previous Reading', 'Current Reading', 'Units', 'Rate (KES)',
+            'Bill Amount (KES)', 'Paid (KES)', 'Balance (KES)', 'Status', 'Due Date', 'Created At'
+        ]);
+        billsSheet.getRow(1).eachCell((cell) => {
+            cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E40AF' } };
+        });
+
+        report.bills.forEach((bill) => {
+            billsSheet.addRow([
+                `${bill.billing_month}/${bill.billing_year}`,
+                bill.previous_reading,
+                bill.current_reading,
+                bill.units_consumed,
+                bill.rate_per_unit,
+                bill.total_amount,
+                bill.total_paid,
+                bill.balance,
+                bill.status,
+                bill.due_date,
+                bill.created_at,
+            ]);
+        });
+
+        billsSheet.columns.forEach((col, index) => {
+            const widths = [16, 16, 16, 10, 12, 16, 14, 14, 12, 14, 20];
+            col.width = widths[index] || 14;
+        });
+        [5, 6, 7, 8].forEach((colNum) => {
+            billsSheet.getColumn(colNum).numFmt = '#,##0.00';
+        });
+
+        const paymentsSheet = workbook.addWorksheet('Payments');
+        paymentsSheet.addRow([
+            'Payment Date', 'Amount (KES)', 'Method', 'Reference', 'Bill Period', 'Bill Amount (KES)', 'Bill Status', 'Recorded By', 'Created At'
+        ]);
+        paymentsSheet.getRow(1).eachCell((cell) => {
+            cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF059669' } };
+        });
+
+        report.payments.forEach((payment) => {
+            paymentsSheet.addRow([
+                payment.payment_date,
+                payment.amount,
+                payment.payment_method,
+                payment.reference_number || '',
+                `${payment.billing_month}/${payment.billing_year}`,
+                payment.bill_amount,
+                payment.bill_status,
+                payment.recorded_by_name || '',
+                payment.created_at,
+            ]);
+        });
+
+        paymentsSheet.columns.forEach((col, index) => {
+            const widths = [14, 14, 12, 18, 14, 16, 12, 18, 20];
+            col.width = widths[index] || 14;
+        });
+        [2, 6].forEach((colNum) => {
+            paymentsSheet.getColumn(colNum).numFmt = '#,##0.00';
+        });
+
+        const readingsSheet = workbook.addWorksheet('Readings');
+        readingsSheet.addRow(['Reading Date', 'Reading Value', 'Notes', 'Recorded By', 'Created At']);
+        readingsSheet.getRow(1).eachCell((cell) => {
+            cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF7C3AED' } };
+        });
+
+        report.readings.forEach((reading) => {
+            readingsSheet.addRow([
+                reading.reading_date,
+                reading.reading_value,
+                reading.notes || '',
+                reading.recorded_by_name || '',
+                reading.created_at,
+            ]);
+        });
+
+        readingsSheet.columns.forEach((col, index) => {
+            const widths = [14, 14, 24, 18, 20];
+            col.width = widths[index] || 14;
+        });
+
+        const safeName = report.tenant.name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+        const periodToken = report.reportPeriod === 'monthly'
+            ? `${String(month).padStart(2, '0')}_${year}`
+            : report.reportPeriod === 'yearly'
+                ? `${year}`
+                : 'all_time';
+
+        res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        res.setHeader('Content-Disposition', `attachment; filename=client_report_${safeName}_${periodToken}.xlsx`);
 
         await workbook.xlsx.write(res);
         res.end();

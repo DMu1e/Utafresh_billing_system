@@ -1,4 +1,5 @@
 const db = require('../config/database');
+const { buildClientReportData } = require('../services/clientReport.service');
 
 exports.dashboard = (req, res) => {
     try {
@@ -118,5 +119,24 @@ exports.disconnections = (req, res) => {
         res.json({ success: true, data: disconnections });
     } catch (err) {
         res.status(500).json({ success: false, message: err.message });
+    }
+};
+
+exports.clientReport = (req, res) => {
+    try {
+        const { tenant_id, period, month, year } = req.query;
+
+        if (!tenant_id) {
+            return res.status(400).json({ success: false, message: 'Tenant is required.' });
+        }
+
+        const report = buildClientReportData({ tenantId: tenant_id, period, month, year });
+        if (!report) {
+            return res.status(404).json({ success: false, message: 'Tenant not found.' });
+        }
+
+        res.json({ success: true, data: report });
+    } catch (err) {
+        res.status(400).json({ success: false, message: err.message });
     }
 };
